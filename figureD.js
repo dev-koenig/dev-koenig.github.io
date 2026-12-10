@@ -6,6 +6,10 @@ import { figureDDimensions } from "./dimensions.js"
 import { d3, debugBox, debugColor } from "./debug.js"
 import { drawX, getCellLineages, getColorFromCellType } from "./utils.js"
 
+let sorting = (a, b) => b[1].length - a[1].length
+
+let currentLineage = null
+
 export function figureD(dataset, dashboard) {
     const xScale = d3
         .scaleLinear()
@@ -36,17 +40,23 @@ export function figureD(dataset, dashboard) {
     const sortOptions = [
         "Cell Count (Descending)",
         "Cell Count (Ascending)",
-        "A-Z",
-        "Z-A",
+        "Track ID (Descending)",
+        "Track ID (Ascending)",
     ]
     const dropdown = svg
         .append("foreignObject")
-        .attr("x", figureDDimensions.left + 100)
+        .attr("x", figureDDimensions.right - 178)
         .attr("y", 0)
         .attr("width", "100%")
         .attr("height", 50)
         .append("xhtml:select")
         .attr("id", "sort-lineage-dropdown")
+
+    svg.append("text")
+        .attr("x", figureDDimensions.right - 255)
+        .attr("y", 19)
+        .attr("font-size", 14)
+        .text("Sort Tracks:")
 
     dropdown
         .selectAll("option")
@@ -55,6 +65,24 @@ export function figureD(dataset, dashboard) {
         .append("option")
         .attr("value", (d) => d)
         .text((d) => d)
+
+    dropdown.on("change", (event) => {
+        switch (event.target.value) {
+            case "Cell Count (Descending)":
+                sorting = (a, b) => b[1].length - a[1].length
+                break
+            case "Cell Count (Ascending)":
+                sorting = (a, b) => a[1].length - b[1].length
+                break
+            case "Track ID (Descending)":
+                sorting = (a, b) => +b[0] - +a[0]
+                break
+            case "Track ID (Ascending)":
+                sorting = (a, b) => +a[0] - +b[0]
+                break
+        }
+        constructMenu(currentLineage)
+    })
 
     const menuRoot = svg
         .append("foreignObject")
@@ -80,7 +108,18 @@ export function figureD(dataset, dashboard) {
 
     const tree = svg.append("svg")
 
-    menu.on("change", trackSelectionChange(tree, dataset, yScale, svg))
+    menu.on("change", (event) => {
+        const split = event.target.value.split("|")
+        const lineageTrack = split[0].split(":")
+        const track_id = lineageTrack[0]
+
+        if (track_id === "null") {
+            globalThis.setTrackIdFilter(0, event.target.value)
+            return
+        }
+
+        globalThis.setTrackIdFilter(+track_id, event.target.value)
+    })
 
     const xAxisGen = d3.axisBottom(xScale).ticks(0)
     svg.append("g")
@@ -136,22 +175,51 @@ export function figureD(dataset, dashboard) {
         brush.move(brushGroup, null)
     })
 
-    globalThis.setLineageStatusMethods.push(function (lineage, status) {
+    globalThis.setLineageStatusMethods.push(updateMenu)
+
+    function updateMenu(lineage, status) {
+        if (lineage === currentLineage && !status)
+            globalThis.setTrackIdFilter(0, "null:null|null:null")
+        if (lineage !== currentLineage && status)
+            globalThis.setTrackIdFilter(0, "null:null|null:null")
         if (!status) return
+        currentLineage = lineage
+        constructMenu(lineage)
+    }
+
+    globalThis.setTrackIdFilterMethods.push(function (trackId, lineageC) {
+        constructTreeView(
+            tree,
+            dataset,
+            yScale,
+            svg,
+        )({
+            target: {
+                value: lineageC,
+            },
+        })
+        const split = lineageC.split("|")
+        const typeField = split[1].split(":")
+        const type = typeField[0]
+        const field = typeField[1]
+        constructMenu(`${type}-${field}`)
+    })
+
+    function constructMenu(lineage) {
         const type = lineage.substring(0, lineage.lastIndexOf("-"))
         const line = lineage.substring(
             lineage.lastIndexOf("-") + 1,
             lineage.length,
         )
-
-        const lineages = getCellLineages(dataset[type][line])
         menu.selectAll("label").remove()
+        if (type === "null") return
+        const lineages = getCellLineages(dataset[type][line])
 
         const sorted = Object.entries(
             Object.groupBy(lineages, (d) => +d.track_id),
-        ).sort((a, b) => b[1].length - a[1].length)
+        ).sort(sorting)
 
-        sorted.unshift(["null", { length: "null" }])
+        sorted.unshift(["null", { length: "null", track_id: -1 }])
 
         const name = (d) =>
             d[0] === "null" ? "N/A" : `Id: ${d[0]}, Cell Count: ${d[1].length}`
@@ -166,27 +234,20 @@ export function figureD(dataset, dashboard) {
                 (d) =>
                     `<input type="radio" value="${value(d)}" name="menu-choice" id="${value(d)}"> ${name(d)}`,
             )
-    })
+    }
 }
 
-function trackSelectionChange(tree, dataset, yScale, svg) {
+function constructTreeView(tree, dataset, yScale, svg) {
     return function (event) {
         const split = event.target.value.split("|")
         const lineageTrack = split[0].split(":")
         const typeField = split[1].split(":")
         const track_id = lineageTrack[0]
-        const lineage = lineageTrack[1]
         const type = typeField[0]
         const field = typeField[1]
 
-        tree.remove()
-
-        if (track_id === "null") {
-            globalThis.setTrackIdFilter(0)
-            return
-        }
-
-        globalThis.setTrackIdFilter(+track_id)
+        d3.select("#lineage-tree").remove()
+        if (type === "null") return
 
         const lineageData = dataset[type][field].filter(
             (d) => d.track_id === track_id,
@@ -212,7 +273,11 @@ function trackSelectionChange(tree, dataset, yScale, svg) {
             ])
         treeLayout(root)
 
-        tree = svg.append("svg").attr("x", figureDDimensions.left).attr("y", 0)
+        tree = svg
+            .append("svg")
+            .attr("id", "lineage-tree")
+            .attr("x", figureDDimensions.left)
+            .attr("y", 0)
 
         const links = root.links().filter((d) => d.source.depth > 0)
 
