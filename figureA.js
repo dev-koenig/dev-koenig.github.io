@@ -3,7 +3,7 @@
 // ================
 
 import { figureADimensions } from "./dimensions.js"
-import { getColorFromCellType, groupByFrame } from "./utils.js"
+import { getColorFromCellType, groupByFrame, inBox } from "./utils.js"
 import { d3, debugBox, debugColor } from "./debug.js"
 
 const xAccessor = (d) => {
@@ -15,15 +15,19 @@ const yAccessor = (d) => d.length
 const lines = new Map()
 
 export function figureA(dataset, dashboard) {
-    const xScale = d3
+    const xScaleOg = d3
         .scaleLinear()
         .domain([0, 384])
         .range([figureADimensions.left, figureADimensions.right])
 
-    const yScale = d3
+    const yScaleOg = d3
         .scaleLinear()
         .domain([0, 187])
         .range([figureADimensions.bottom, figureADimensions.top])
+
+    let xScale = xScaleOg
+
+    let yScale = yScaleOg
 
     const xAccessorScale = (d) => xScale(xAccessor(d))
     const yAccessorScale = (d) => yScale(yAccessor(d))
@@ -51,7 +55,7 @@ export function figureA(dataset, dashboard) {
         .text("Frame")
 
     svg.append("text")
-        .attr("x", -160)
+        .attr("x", -150)
         .attr("y", 120)
         .attr("font-size", 12)
         .attr("transform", "rotate(-90)")
@@ -104,28 +108,36 @@ export function figureA(dataset, dashboard) {
         if (cellName === "summary") continue
         for (const [lineName, data] of Object.entries(cellLines)) {
             const lineage = `${cellName}-${lineName}`
+            svg.append("path")
+                .attr("d", line(groupByFrame(data)))
+                .attr("stroke", "transparent")
+                .attr("stroke-width", 10)
+                .attr("fill", "none")
+                .attr("cursor", "pointer")
+                .on("mouseover", () => mouseOver(lineage))
+                .on("mouseout", () => mouseOut(lineage))
+                .on("click", () => click(lineage))
             const lineSvg = svg
                 .append("path")
                 .attr("d", line(groupByFrame(data)))
                 .attr("stroke", getColorFromCellType(cellName))
                 .attr("stroke-width", 2)
                 .attr("fill", "none")
-                .attr("cursor", "pointer")
-                .on("mouseover", () => mouseOver(lineage))
-                .on("mouseout", () => mouseOut(lineage))
-                .on("click", () => click(lineage))
+                .attr("pointer-events", "none")
 
             lines.set(lineage, lineSvg)
         }
     }
 
     const xAxisGen = d3.axisBottom(xScale)
-    svg.append("g")
+    const xAxis = svg
+        .append("g")
         .call(xAxisGen)
         .style("transform", `translateY(${figureADimensions.bottom}px)`)
 
     const yAxisGen = d3.axisLeft(yScale)
-    svg.append("g")
+    const yAxis = svg
+        .append("g")
         .call(yAxisGen)
         .style("transform", `translateX(${figureADimensions.left}px)`)
 
@@ -270,7 +282,7 @@ export function figureA(dataset, dashboard) {
 }
 
 function constructTooltip(dataset, pos) {
-    let string = "Cell Counts:"
+    let string = `Cell Count (Frame: ${pos}):`
     let allFalse = true
     for (const [lineage] of lines) {
         allFalse = allFalse && !globalThis.getLineageStatus(lineage)
@@ -291,11 +303,6 @@ function constructTooltip(dataset, pos) {
         }
     }
     return string
-}
-
-function inBox(rect, x, y) {
-    if (x < rect.left || x > rect.right) return false
-    return !(y < rect.top || y > rect.bottom)
 }
 
 function mouseOver(lineage) {

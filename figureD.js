@@ -31,11 +31,20 @@ export function figureD(dataset, dashboard) {
     debugBox(svg, figureDDimensions)
 
     svg.append("text")
+        .attr("id", "textTreeLabelFigureD")
         .attr("x", 12)
         .attr("y", 20)
         .attr("font-size", 16)
         .attr("font-weight", "bold")
         .text("Lineage Tree")
+
+    svg.append("text")
+        .attr("id", "textTreeLabelFigureD")
+        .attr("x", -(figureDDimensions.bottom - figureDDimensions.top) / 2 - 50)
+        .attr("y", 15)
+        .attr("font-size", 12)
+        .attr("transform", "rotate(-90)")
+        .text("Frame")
 
     const sortOptions = [
         "Cell Count (Descending)",
@@ -117,7 +126,7 @@ export function figureD(dataset, dashboard) {
             globalThis.setTrackIdFilter(0, event.target.value)
             return
         }
-
+        if (globalThis.getTrackIdFilter() === +track_id) return
         globalThis.setTrackIdFilter(+track_id, event.target.value)
     })
 
@@ -178,6 +187,7 @@ export function figureD(dataset, dashboard) {
     globalThis.setLineageStatusMethods.push(updateMenu)
 
     function updateMenu(lineage, status) {
+        menu.selectAll("label").remove()
         if (lineage === currentLineage && !status)
             globalThis.setTrackIdFilter(0, "null:null|null:null")
         if (lineage !== currentLineage && status)
@@ -198,11 +208,6 @@ export function figureD(dataset, dashboard) {
                 value: lineageC,
             },
         })
-        const split = lineageC.split("|")
-        const typeField = split[1].split(":")
-        const type = typeField[0]
-        const field = typeField[1]
-        constructMenu(`${type}-${field}`)
     })
 
     function constructMenu(lineage) {
@@ -222,7 +227,7 @@ export function figureD(dataset, dashboard) {
         sorted.unshift(["null", { length: "null", track_id: -1 }])
 
         const name = (d) =>
-            d[0] === "null" ? "N/A" : `Id: ${d[0]}, Cell Count: ${d[1].length}`
+            d[0] === "null" ? "All" : `Id: ${d[0]}, Cell Count: ${d[1].length}`
         const value = (d) => `${d[0]}:${d[1].length}|${type}:${line}`
 
         menu.selectAll("label")
@@ -247,10 +252,14 @@ function constructTreeView(tree, dataset, yScale, svg) {
         const field = typeField[1]
 
         d3.select("#lineage-tree").remove()
+        d3.select("#textTreeLabelFigureD").text("Lineage Tree")
         if (type === "null") return
 
         const lineageData = dataset[type][field].filter(
             (d) => d.track_id === track_id,
+        )
+        d3.select("#textTreeLabelFigureD").text(
+            `Lineage Tree: Track ${track_id}`,
         )
 
         const lineageDataFix = [
